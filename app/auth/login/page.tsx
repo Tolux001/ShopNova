@@ -1,39 +1,54 @@
 "use client";
 
 import type React from "react";
-import { useState, useId } from "react";
+import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import Image from "next/image";
+import { FirebaseError } from "firebase/app";
 import {
 	signInWithEmailAndPassword,
 	GoogleAuthProvider,
 	signInWithPopup,
 } from "firebase/auth";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
+import { Mail, Lock, ArrowRight, Eye, EyeOff, AlertCircle } from "lucide-react";
 import { auth } from "@/lib/firebase";
 import { useOnboardingStore } from "@/lib/onboarding-store";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-	Card,
-	CardContent,
-	CardDescription,
-	CardFooter,
-	CardHeader,
-	CardTitle,
-} from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
-import { motion, useReducedMotion } from "framer-motion";
-import {
-	Mail,
-	Lock,
-	ArrowRight,
-	ShieldCheck,
-	Eye,
-	EyeOff,
-	Sparkles,
-} from "lucide-react";
 import { AuthBackground } from "@/components/auth/auth-background";
 import { AuthBrandPanel } from "@/components/auth/auth-brand-panel";
+
+const AUTH_ERRORS: Record<string, string> = {
+	"auth/invalid-credential": "Incorrect email or password.",
+	"auth/invalid-email": "That email address doesn't look right.",
+	"auth/user-disabled":
+		"This account has been disabled. Please contact support.",
+	"auth/too-many-requests":
+		"Too many attempts. Wait a few minutes or reset your password.",
+	"auth/network-request-failed":
+		"Network error. Check your connection and try again.",
+	"auth/popup-blocked":
+		"Your browser blocked the Google popup. Allow popups and try again.",
+	"auth/account-exists-with-different-credential":
+		"An account already exists with this email using a different sign-in method.",
+};
+
+// User closed the popup on purpose: not an error worth showing.
+const SILENT_CODES = new Set([
+	"auth/popup-closed-by-user",
+	"auth/cancelled-popup-request",
+]);
+
+function getAuthMessage(error: unknown): string | null {
+	if (error instanceof FirebaseError) {
+		if (SILENT_CODES.has(error.code)) return null;
+		return AUTH_ERRORS[error.code] ?? "Something went wrong. Please try again.";
+	}
+	return "Something went wrong. Please try again.";
+}
 
 export default function LoginPage() {
 	const [email, setEmail] = useState("");
@@ -41,13 +56,18 @@ export default function LoginPage() {
 	const [showPassword, setShowPassword] = useState(false);
 	const [loading, setLoading] = useState(false);
 	const [providerLoading, setProviderLoading] = useState(false);
+	const [error, setError] = useState<string | null>(null);
+
 	const router = useRouter();
 	const { setCompleted } = useOnboardingStore();
 	const { toast } = useToast();
-	const shouldReduceMotion = useReducedMotion();
+	const reduce = useReducedMotion();
 
 	const emailId = useId();
 	const passwordId = useId();
+	const errorId = useId();
+
+	const busy = loading || providerLoading;
 
 	const finishLogin = (message: string) => {
 		toast({ title: "Welcome back!", description: message });
@@ -57,229 +77,211 @@ export default function LoginPage() {
 
 	const handleLogin = async (e: React.FormEvent) => {
 		e.preventDefault();
+		setError(null);
+
+		if (!email.trim() || !password) {
+			setError("Enter your email and password to continue.");
+			return;
+		}
+
 		setLoading(true);
 		try {
 			await signInWithEmailAndPassword(auth, email.trim(), password);
 			finishLogin("You have successfully signed in.");
-		} catch (error: unknown) {
-			const message =
-				error instanceof Error
-					? error.message
-					: "Something went wrong. Please try again.";
-			toast({
-				title: "Couldn't sign you in",
-				description: message,
-				variant: "destructive",
-			});
+		} catch (err) {
+			setError(getAuthMessage(err));
 		} finally {
 			setLoading(false);
 		}
 	};
 
 	const handleGoogleSignIn = async () => {
+		setError(null);
 		setProviderLoading(true);
 		try {
-			const provider = new GoogleAuthProvider();
-			await signInWithPopup(auth, provider);
+			await signInWithPopup(auth, new GoogleAuthProvider());
 			finishLogin("Signed in with Google successfully.");
-		} catch (error: unknown) {
-			const message =
-				error instanceof Error
-					? error.message
-					: "Google sign-in failed. Please try again.";
-			toast({
-				title: "Couldn't sign you in",
-				description: message,
-				variant: "destructive",
-			});
+		} catch (err) {
+			setError(getAuthMessage(err));
 		} finally {
 			setProviderLoading(false);
 		}
 	};
 
-	const busy = loading || providerLoading;
-	const enter = shouldReduceMotion
+	const enter = reduce
 		? {}
 		: {
-				initial: { opacity: 0, y: 16 },
+				initial: { opacity: 0, y: 12 },
 				animate: { opacity: 1, y: 0 },
-				transition: { duration: 0.5, ease: "easeOut" as const },
+				transition: { duration: 0.45, ease: "easeOut" as const },
 			};
 
 	return (
 		<div className="relative min-h-screen">
 			<AuthBackground />
 
-			<div className="relative z-10 min-h-screen grid lg:grid-cols-2">
-				{/* Left: brand / value prop */}
+			<div className="relative z-10 grid min-h-screen lg:grid-cols-[1.1fr_1fr]">
 				<AuthBrandPanel />
 
-				{/* Right: form */}
-				<main className="flex items-center justify-center px-4 py-10 sm:px-8">
-					<motion.div {...enter} className="w-full max-w-md">
-						<Card className="border border-white/10 bg-card/80 backdrop-blur-xl shadow-2xl">
-							<CardHeader className="space-y-1 text-center sm:text-left">
-								{/* Mobile brand mark */}
-								<div className="lg:hidden flex items-center justify-center gap-2 mb-3">
-									<div className="w-9 h-9 rounded-xl bg-linear-to-br from-primary to-accent flex items-center justify-center shadow-lg shadow-primary/25">
-										<Sparkles className="w-4 h-4 text-primary-foreground" />
-									</div>
-									<span className="text-xl font-bold tracking-tight">
-										ShopNova
-									</span>
-								</div>
-								<CardTitle className="text-2xl sm:text-3xl font-bold leading-tight">
-									Welcome back
-								</CardTitle>
-								<CardDescription>
-									Sign in to your ShopNova account to manage your store.
-								</CardDescription>
-							</CardHeader>
+				<main className="flex items-center justify-center px-5 py-12 sm:px-10">
+					<motion.div {...enter} className="w-full max-w-100">
+						{/* Mobile brand */}
+						<div className="mb-10 flex items-center gap-2.5 lg:hidden">
+							<Image src="/shopnova.png" alt="" width={36} height={36} />
+							<span className="text-xl font-bold tracking-tight">ShopNova</span>
+						</div>
 
-							<CardContent className="space-y-5">
-								<form onSubmit={handleLogin} className="space-y-4" noValidate>
-									{/* Email */}
-									<div className="space-y-2">
-										<label
-											htmlFor={emailId}
-											className="block text-sm font-medium">
-											Email address
-										</label>
-										<div className="relative">
-											<Mail
-												aria-hidden
-												className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none"
-											/>
-											<Input
-												id={emailId}
-												type="email"
-												inputMode="email"
-												autoComplete="email"
-												placeholder="you@example.com"
-												value={email}
-												onChange={(e) => setEmail(e.target.value)}
-												required
-												disabled={busy}
-												aria-describedby={undefined}
-												className="pl-10"
-											/>
+						<header className="mb-8">
+							<h1 className="text-3xl font-bold tracking-tight">
+								Welcome back
+							</h1>
+							<p className="mt-2 text-muted-foreground">
+								Sign in to manage your store.
+							</p>
+						</header>
+
+						<Button
+							type="button"
+							variant="outline"
+							className="h-11 w-full gap-2.5 text-[15px] cursor-pointer"
+							onClick={handleGoogleSignIn}
+							disabled={busy}
+							aria-busy={providerLoading}>
+							{providerLoading ? (
+								<Spinner />
+							) : (
+								<GoogleIcon className="h-4.5 w-4.5" />
+							)}
+							{providerLoading ? "Connecting…" : "Continue with Google"}
+						</Button>
+
+						<div className="my-6 flex items-center gap-4">
+							<span className="h-px flex-1 bg-border" />
+							<span className="text-xs uppercase tracking-wider text-muted-foreground">
+								or with email
+							</span>
+							<span className="h-px flex-1 bg-border" />
+						</div>
+
+						<form onSubmit={handleLogin} noValidate className="space-y-4">
+							<AnimatePresence initial={false}>
+								{error && (
+									<motion.div
+										key="error"
+										id={errorId}
+										role="alert"
+										initial={reduce ? false : { opacity: 0, height: 0 }}
+										animate={{ opacity: 1, height: "auto" }}
+										exit={reduce ? undefined : { opacity: 0, height: 0 }}
+										className="overflow-hidden">
+										<div className="flex items-start gap-2.5 rounded-lg border border-destructive/30 bg-destructive/10 px-3.5 py-3 text-sm text-destructive">
+											<AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+											<p>{error}</p>
 										</div>
-									</div>
+									</motion.div>
+								)}
+							</AnimatePresence>
 
-									{/* Password */}
-									<div className="space-y-2">
-										<div className="flex items-center justify-between">
-											<label
-												htmlFor={passwordId}
-												className="block text-sm font-medium">
-												Password
-											</label>
-											<Link
-												href="/auth/forgot-password"
-												className="text-sm text-primary hover:underline underline-offset-4 transition-colors">
-												Forgot password?
-											</Link>
-										</div>
-										<div className="relative">
-											<Lock
-												aria-hidden
-												className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none"
-											/>
-											<Input
-												id={passwordId}
-												type={showPassword ? "text" : "password"}
-												autoComplete="current-password"
-												placeholder="••••••••"
-												value={password}
-												onChange={(e) => setPassword(e.target.value)}
-												required
-												disabled={busy}
-												className="pl-10 pr-11"
-											/>
-											<button
-												type="button"
-												onClick={() => setShowPassword((v) => !v)}
-												disabled={busy}
-												aria-label={
-													showPassword ? "Hide password" : "Show password"
-												}
-												aria-pressed={showPassword}
-												className="absolute right-2 top-1/2 -translate-y-1/2 grid place-items-center w-8 h-8 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-												{showPassword ? (
-													<EyeOff className="w-4 h-4" />
-												) : (
-													<Eye className="w-4 h-4" />
-												)}
-											</button>
-										</div>
-									</div>
-
-									<Button
-										type="submit"
-										className="w-full h-11 text-base group"
-										disabled={busy}
-										aria-busy={loading}>
-										{loading ? (
-											<span className="flex items-center justify-center gap-2">
-												<span className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
-												Signing in…
-											</span>
-										) : (
-											<span className="flex items-center justify-center gap-2">
-												Sign In
-												<ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
-											</span>
-										)}
-									</Button>
-								</form>
-
+							<div className="space-y-2">
+								<label htmlFor={emailId} className="block text-sm font-medium">
+									Email
+								</label>
 								<div className="relative">
-									<div className="absolute inset-0 flex items-center">
-										<span className="w-full border-t border-border" />
-									</div>
-									<div className="relative flex justify-center text-xs uppercase tracking-wider">
-										<span className="px-3 bg-card text-muted-foreground">
-											Or continue with
-										</span>
-									</div>
+									<Mail
+										aria-hidden
+										className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+									/>
+									<Input
+										id={emailId}
+										type="email"
+										inputMode="email"
+										autoComplete="email"
+										autoFocus
+										placeholder="you@example.com"
+										value={email}
+										onChange={(e) => setEmail(e.target.value)}
+										disabled={busy}
+										aria-invalid={!!error}
+										aria-describedby={error ? errorId : undefined}
+										className="h-11 pl-10"
+									/>
 								</div>
+							</div>
 
-								<Button
-									type="button"
-									variant="outline"
-									className="w-full h-11"
-									onClick={handleGoogleSignIn}
-									disabled={busy}
-									aria-busy={providerLoading}>
-									{providerLoading ? (
-										<span className="flex items-center justify-center gap-2">
-											<span className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
-											Connecting…
-										</span>
-									) : (
-										<span className="flex items-center justify-center gap-2.5">
-											<GoogleIcon className="w-4 h-4" />
-											Sign in with Google
-										</span>
-									)}
-								</Button>
-							</CardContent>
-
-							<CardFooter className="flex flex-col gap-3 pt-6">
-								<p className="text-sm text-muted-foreground text-center">
-									Don&apos;t have an account?{" "}
+							<div className="space-y-2">
+								<div className="flex items-center justify-between">
+									<label
+										htmlFor={passwordId}
+										className="block text-sm font-medium">
+										Password
+									</label>
 									<Link
-										href="/auth/register"
-										className="text-primary font-medium hover:underline underline-offset-4 transition-colors">
-										Create one
+										href="/auth/forgot-password"
+										className="text-sm text-primary underline-offset-4 hover:underline">
+										Forgot password?
 									</Link>
-								</p>
-								<p className="text-xs text-muted-foreground flex items-center justify-center gap-1.5">
-									<ShieldCheck className="w-3.5 h-3.5" />
-									Secure sign-in with Firebase
-								</p>
-							</CardFooter>
-						</Card>
+								</div>
+								<div className="relative">
+									<Lock
+										aria-hidden
+										className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+									/>
+									<Input
+										id={passwordId}
+										type={showPassword ? "text" : "password"}
+										autoComplete="current-password"
+										placeholder="Enter your password"
+										value={password}
+										onChange={(e) => setPassword(e.target.value)}
+										disabled={busy}
+										aria-invalid={!!error}
+										aria-describedby={error ? errorId : undefined}
+										className="h-11 pl-10 pr-11"
+									/>
+									<button
+										type="button"
+										onClick={() => setShowPassword((v) => !v)}
+										disabled={busy}
+										aria-label={
+											showPassword ? "Hide password" : "Show password"
+										}
+										aria-pressed={showPassword}
+										className="absolute right-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+										{showPassword ? (
+											<EyeOff className="h-4 w-4" />
+										) : (
+											<Eye className="h-4 w-4" />
+										)}
+									</button>
+								</div>
+							</div>
+
+							<Button
+								type="submit"
+								className="group h-11 w-full text-[15px]"
+								disabled={busy}
+								aria-busy={loading}>
+								{loading ? (
+									<span className="flex items-center gap-2">
+										<Spinner /> Signing in…
+									</span>
+								) : (
+									<span className="flex items-center gap-2">
+										Sign in
+										<ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+									</span>
+								)}
+							</Button>
+						</form>
+
+						<p className="mt-8 text-center text-sm text-muted-foreground">
+							New to ShopNova?{" "}
+							<Link
+								href="/auth/register"
+								className="font-medium text-primary underline-offset-4 hover:underline">
+								Create an account
+							</Link>
+						</p>
 					</motion.div>
 				</main>
 			</div>
@@ -287,12 +289,33 @@ export default function LoginPage() {
 	);
 }
 
+function Spinner() {
+	return (
+		<span
+			aria-hidden
+			className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent"
+		/>
+	);
+}
+
 function GoogleIcon({ className }: { className?: string }) {
 	return (
 		<svg className={className} viewBox="0 0 24 24" aria-hidden="true">
 			<path
+				fill="#4285F4"
+				d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.27-4.74 3.27-8.1z"
+			/>
+			<path
+				fill="#34A853"
+				d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84A11 11 0 0 0 12 23z"
+			/>
+			<path
+				fill="#FBBC05"
+				d="M5.84 14.1a6.6 6.6 0 0 1 0-4.2V7.06H2.18a11 11 0 0 0 0 9.88l3.66-2.84z"
+			/>
+			<path
 				fill="#EA4335"
-				d="M12 10.2v3.9h5.5c-.24 1.4-1.7 4.1-5.5 4.1-3.3 0-6-2.7-6-6.2s2.7-6.2 6-6.2c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.2 14.6 2.2 12 2.2 6.7 2.2 2.4 6.5 2.4 12s4.3 9.8 9.6 9.8c5.5 0 9.2-3.9 9.2-9.4 0-.6-.06-1.1-.16-1.6H12z"
+				d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1A11 11 0 0 0 2.18 7.06l3.66 2.84C6.71 7.31 9.14 5.38 12 5.38z"
 			/>
 		</svg>
 	);
