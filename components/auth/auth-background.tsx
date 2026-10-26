@@ -5,17 +5,14 @@ import { motion, useReducedMotion } from "framer-motion";
 export function AuthBackground() {
 	const reduce = useReducedMotion();
 
-	const blob = (delay: number) =>
+	const drift = (x: number, y: number, duration: number) =>
 		reduce
 			? {}
 			: {
-					initial: { scale: 0.85, opacity: 0 },
-					animate: { scale: 1, opacity: 0.4 },
+					animate: { x: [0, x, 0], y: [0, y, 0] },
 					transition: {
-						duration: 1.2 + delay,
+						duration,
 						repeat: Infinity,
-						repeatType: "reverse" as const,
-						delay,
 						ease: "easeInOut" as const,
 					},
 				};
@@ -23,25 +20,28 @@ export function AuthBackground() {
 	return (
 		<div
 			aria-hidden="true"
-			className="fixed inset-0 overflow-hidden bg-background z-0">
+			className="fixed inset-0 z-0 overflow-hidden bg-background">
+			{/* Soft drifting glows (transform-only, cheap to animate) */}
 			<motion.div
-				{...blob(0)}
-				className="absolute top-[-10%] left-[-10%] w-150 h-150 rounded-full bg-primary/25 blur-[120px] pointer-events-none"
+				{...drift(40, 30, 18)}
+				className="pointer-events-none absolute left-[-10%] top-[-10%] h-150 w-150 rounded-full bg-primary/20 blur-[120px]"
 			/>
 			<motion.div
-				{...blob(0.4)}
-				className="absolute top-[15%] right-[-15%] w-150 h-150 rounded-full bg-accent/25 blur-[120px] pointer-events-none"
-			/>
-			<motion.div
-				{...blob(0.8)}
-				className="absolute bottom-[-15%] left-[20%] w-150 h-150 rounded-full bg-secondary/20 blur-[120px] pointer-events-none"
+				{...drift(-30, 40, 22)}
+				className="pointer-events-none absolute bottom-[-15%] left-[25%] h-125 w-125 rounded-full bg-accent/15 blur-[120px]"
 			/>
 
+			{/* Subtle grid, faded toward the edges */}
 			<div
-				className="absolute inset-0 opacity-[0.12] pointer-events-none mix-blend-overlay"
+				className="absolute inset-0 opacity-[0.06]"
 				style={{
 					backgroundImage:
-						"url(\"data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E\")",
+						"linear-gradient(to right, currentColor 1px, transparent 1px), linear-gradient(to bottom, currentColor 1px, transparent 1px)",
+					backgroundSize: "48px 48px",
+					maskImage:
+						"radial-gradient(ellipse 70% 60% at 30% 40%, #000 30%, transparent 100%)",
+					WebkitMaskImage:
+						"radial-gradient(ellipse 70% 60% at 30% 40%, #000 30%, transparent 100%)",
 				}}
 			/>
 		</div>
